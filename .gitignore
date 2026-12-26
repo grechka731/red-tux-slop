@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+*.bak*
+*.tmp
+*.log
+*.csv
+bin/
+src/
+backups/
+hw-scan.json
+launcher.json
+updater.json
+config.toml
