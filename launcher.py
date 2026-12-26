@@ -2979,9 +2979,17 @@ class LauncherWindow(Adw.ApplicationWindow):
         b_upd_fork = Gtk.Button(label=self.t("upd_fork"))
         b_upd_fork.add_css_class("quiet-btn")
         b_upd_fork.connect("clicked", lambda *_: self._run_update_fork())
+        b_install = Gtk.Button(label="Install / Build Port")
+        b_install.add_css_class("quiet-btn")
+        b_install.connect("clicked", lambda *_: self._run_install_port())
+        b_find = Gtk.Button(label="Find Game Files")
+        b_find.add_css_class("quiet-btn")
+        b_find.connect("clicked", lambda *_: self._run_find_game())
         btns.append(b_save)
         btns.append(b_check)
         btns.append(b_upd_fork)
+        btns.append(b_install)
+        btns.append(b_find)
         body.append(btns)
 
         lbl_out = Gtk.Label(label=self.t("upd_status"), xalign=0)
@@ -3037,6 +3045,34 @@ class LauncherWindow(Adw.ApplicationWindow):
         def worker():
             ok, msg = updater.update_fork_git(cfg)
             GLib.idle_add(lambda: self.upd_log.set_text(msg) or self._set_footer(self.t("saved") if ok else "Error", "ok" if ok else "err") or False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _run_install_port(self) -> None:
+        cfg = self._collect_updater_cfg()
+        updater.save_updater_config(cfg)
+        self.upd_log.set_text("Cloning/updating port fork and building v4-unstable (this may take several minutes)...")
+
+        def worker():
+            ok, msg = updater.install_or_update_port(cfg)
+            GLib.idle_add(lambda: self.upd_log.set_text(msg) or self._set_footer("Port ready" if ok else "Build error", "ok" if ok else "err") or False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _run_find_game(self) -> None:
+        self.upd_log.set_text("Scanning local disks for game_scarlett_master.exe / shaders.rpf...")
+
+        def worker():
+            found = updater.find_game_dir()
+            if found:
+                self.lcfg["game_dir"] = str(found)
+                save_launcher_cfg(self.lcfg)
+                msg = f"Found game directory: {found}"
+                ok = True
+            else:
+                msg = "Game files not found under ~/Games, ~, /mnt, /media, or /run/media. Set GAME_DIR env var."
+                ok = False
+            GLib.idle_add(lambda: self.upd_log.set_text(msg) or self._set_footer(msg if ok else "Game files not found", "ok" if ok else "err") or False)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -3166,7 +3202,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         cur_ver = self.lcfg.get("version", "v4-unstable")
         chosen = next((p for vid, _, p in BUILD_VERSIONS if vid == cur_ver), V3_BIN)
         if not chosen.exists():
-            self._set_footer(f"Missing binary: {chosen}", "err")
+            self._set_footer("Port binary missing. Open Updates -> Install / Build Port.", "err")
             return
         ensure_pc_base_config()
         if cur_ver == "v4-unstable" and PLAY_V4_SCRIPT.exists():
@@ -3174,6 +3210,16 @@ class LauncherWindow(Adw.ApplicationWindow):
         else:
             script = PLAY_VERSION_SCRIPT if PLAY_VERSION_SCRIPT.exists() else PLAY_SCRIPT
         env = os.environ.copy()
+        if not env.get("GAME_DIR"):
+            saved_dir = str(self.lcfg.get("game_dir") or "").strip()
+            if saved_dir and Path(saved_dir).is_dir():
+                env["GAME_DIR"] = saved_dir
+            else:
+                found_dir = updater.find_game_dir()
+                if found_dir:
+                    self.lcfg["game_dir"] = str(found_dir)
+                    save_launcher_cfg(self.lcfg)
+                    env["GAME_DIR"] = str(found_dir)
         log_mode = self.lcfg.get("log_mode", "normal")
         env["REDTUX_LOG_MODE"] = log_mode
         if log_mode == "off":

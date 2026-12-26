@@ -6,17 +6,23 @@ PENGVIN_BIN="${PENGVIN_BIN:-$SCRIPT_DIR/bin/versions/v4-unstable}"
 CONFIG_FILE="${CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/pengvin-4650g/config.toml}"
 UNSTABLE_DEPS="${UNSTABLE_DEPS:-$HOME/.local/share/pengvin-unstable-deps}"
 UNSTABLE_CACHE="${UNSTABLE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/pengvin-unstable-cache}"
-GAME_DIR="${GAME_DIR:-$HOME/Games/GTA6}"
+GAME_DIR="${GAME_DIR:-}"
+if [[ -z "$GAME_DIR" || ! -d "$GAME_DIR" ]]; then
+  FOUND_DIR="$(python3 "$SCRIPT_DIR/updater.py" find-game 2>/dev/null || true)"
+  if [[ -n "$FOUND_DIR" && -d "$FOUND_DIR" ]]; then
+    GAME_DIR="$FOUND_DIR"
+  fi
+fi
 DYNAMIC_TUNER="${DYNAMIC_TUNER:-$SCRIPT_DIR/dynamic_tuner.py}"
 TUNER_PID=""
 
 if [[ ! -x "$PENGVIN_BIN" ]]; then
-  echo "Error: v4-unstable binary not found ($PENGVIN_BIN). Set PENGVIN_BIN." >&2
+  echo "Error: v4-unstable binary not found ($PENGVIN_BIN). Use launcher Updates tab or run: python3 $SCRIPT_DIR/updater.py install" >&2
   exit 1
 fi
 
-if [[ ! -d "$GAME_DIR" ]]; then
-  echo "Error: game directory not found ($GAME_DIR). Set GAME_DIR." >&2
+if [[ -z "$GAME_DIR" || ! -d "$GAME_DIR" ]]; then
+  echo "Error: game directory not found. Set GAME_DIR or place files containing game_scarlett_master.exe / shaders.rpf under ~/Games or /mnt." >&2
   exit 1
 fi
 

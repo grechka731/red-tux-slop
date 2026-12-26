@@ -1,12 +1,12 @@
-# Red Tux Slop
+# Red Tux Slop Launcher
 
-Companion GTK4/libadwaita launcher, hardware recommender, live tuner, and auto-updater for **PengVIn** (`v4-unstable`, Linux, AMD RADV).
+Companion GTK4/libadwaita launcher, hardware recommender, live tuner, and auto-updater for the **Red Tux Slop** PengVIn fork ([grechka731/red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port), GPL-3.0, Linux AMD RADV).
 
-- **Kind:** Tool (launcher and configuration utility, not a standalone port or mirror)
-- **Upstream runtime:** PengVIn on Radicle (`rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b`)
+- **Kind:** Companion launcher for [red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port)
+- **Port fork (source code):** [grechka731/red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port) (GPL-3.0, derived from PengVIn `rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b` at `b894edd6`)
 - **Platform:** Linux (x86_64), AMD GPU (RADV, tested on RDNA 2)
-- **Game files / binaries / keys / downloads:** None included. Bring your own PengVIn build and legally obtained game files.
-- **License:** MIT (launcher scripts)
+- **Game files / binaries / keys / downloads:** None included. The launcher clones and builds our port fork from source and scans local disks for your own game files (`game_scarlett_master.exe` or `shaders.rpf`).
+- **License:** MIT (launcher scripts); port fork is GPL-3.0
 - **Status of benchmarks:** Self-reported measurements from local CSV telemetry logs
 
 ---
@@ -14,21 +14,24 @@ Companion GTK4/libadwaita launcher, hardware recommender, live tuner, and auto-u
 ## English
 
 ### Contents
-- `launcher.py`: GTK4/libadwaita UI, `config.toml` editor, mod/save tools, launcher targeting `v4-unstable` only.
+- `launcher.py`: GTK4/libadwaita UI, `config.toml` editor, mod/save tools, one-click port install/build and game-file discovery.
 - `adaptive.py`: hardware scanner (CPU, GPU, RAM, display, PCIe) and graphics recommender using a GPU/CPU bottleneck model calibrated from real gameplay logs.
-- `updater.py`: updater supporting GitHub, GitLab, Codeberg, Radicle, plain git remotes, and JSON manifest URLs. Does not touch saves or `config.toml`.
+- `updater.py`: clones/updates [grechka731/red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port), compiles `v4-unstable` with `cargo build --release`, updates `launcher.py`, and finds local game files (`find-game`). Does not touch saves or `config.toml`.
 - `dynamic_tuner.py`: optional live tuner (monitors CSV telemetry, sysfs VRAM and temperature, switches safe live keys via `pengvin console set`, restores baseline on exit).
-- `play-v4.sh`: launch wrapper for `v4-unstable` (keeps `config.toml` values without overriding `recording_threads`).
+- `play-v4.sh`: launch wrapper for `v4-unstable` (auto-resolves `GAME_DIR`, keeps `config.toml` values without overriding `recording_threads`).
 - `assets/`: launcher background and icons (no game screenshots).
 
 ### Requirements
-- Linux with GTK4, libadwaita, PyGObject (`gi`), PyCairo
-- Python 3.11+
-- PengVIn `v4-unstable` binary built from upstream, RADV (AMD GPU)
+- Linux with GTK4, libadwaita, PyGObject (`gi`), PyCairo, Python 3.11+
+- To build the port fork: Rust (`rustup`), C compiler, `glslang`, AMD GPU (RADV)
 - Optional: `gamemode`, `mangohud`, `vulkan-tools` (`vulkaninfo`), `xrandr`
 
-### Run
+### Quick Start
 ```bash
+git clone https://github.com/grechka731/red-tux-slop.git
+cd red-tux-slop
+python3 updater.py install   # clones & builds grechka731/red-tux-slop-port
+python3 updater.py find-game # checks ~/Games, ~, /mnt, /media, /run/media
 ./launcher.py
 ```
 
@@ -56,7 +59,7 @@ Open the **Updates** tab in `launcher.py` or edit `~/.config/pengvin-4650g/updat
 {
   "provider": "github",
   "launcher_repo": "https://github.com/grechka731/red-tux-slop.git",
-  "fork_repo": "",
+  "fork_repo": "https://github.com/grechka731/red-tux-slop-port.git",
   "manifest_url": "",
   "branch": "main",
   "auto_check": true
@@ -97,31 +100,34 @@ Scripts resolve paths relative to the repo directory and `$HOME` (`XDG_CONFIG_HO
 ## Русский
 
 ### Описание
-Лаунчер GTK4/libadwaita, подбор настроек по железу, живой тюнер и автообновление для **PengVIn** (`v4-unstable`, Linux, AMD RADV).
+Лаунчер GTK4/libadwaita, подбор настроек по железу, живой тюнер и автообновление для форка PengVIn **Red Tux Slop** ([grechka731/red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port), GPL-3.0, Linux AMD RADV).
 
-- **Тип проекта:** утилита (лаунчер и конфигуратор, не отдельный порт и не зеркало)
-- **Базовый рантайм:** PengVIn в Radicle (`rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b`)
+- **Тип проекта:** лаунчер-компаньон для [red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port)
+- **Исходники форка порта:** [grechka731/red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port) (GPL-3.0, база upstream PengVIn `rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b`, коммит `b894edd6`)
 - **Платформа:** Linux (x86_64), AMD GPU (RADV, проверено на RDNA 2)
-- **Файлы игры / бинарники / ключи / загрузки:** отсутствуют. Нужна собственная сборка PengVIn и свои файлы игры.
-- **Лицензия:** MIT
+- **Файлы игры / бинарники / ключи / загрузки:** отсутствуют. Лаунчер сам клонирует и собирает наш форк из исходников и ищет файлы игры на дисках (`game_scarlett_master.exe` или `shaders.rpf`).
+- **Лицензия:** MIT (скрипты лаунчера); форк порта: GPL-3.0
 - **Статус замеров:** локальные самозамеры (`self-reported`) из CSV-телеметрии
 
 ### Состав
-- `launcher.py`: интерфейс GTK4/libadwaita, редактор `config.toml`, управление модами и сохранениями, запуск только `v4-unstable`.
+- `launcher.py`: интерфейс GTK4/libadwaita, редактор `config.toml`, моды, сохранения, кнопки установки/сборки порта и поиска файлов игры.
 - `adaptive.py`: сканер железа (CPU, GPU, RAM, дисплей, PCIe) и подбор графики по модели узкого места GPU/CPU, откалиброванной по реальным логам.
-- `updater.py`: автообновление (GitHub, GitLab, Codeberg, Radicle, обычный git, JSON-манифест). Сохранения и `config.toml` не затрагивает.
+- `updater.py`: клонирует и обновляет [grechka731/red-tux-slop-port](https://github.com/grechka731/red-tux-slop-port), собирает `v4-unstable` через `cargo build --release`, обновляет `launcher.py` и ищет файлы игры (`find-game`). Сохранения и `config.toml` не затрагивает.
 - `dynamic_tuner.py`: опциональный живой тюнер (читает CSV и sysfs VRAM/температуру, меняет безопасные live-ключи через `pengvin console set`, при выходе возвращает бэкап).
-- `play-v4.sh`: скрипт запуска `v4-unstable` (не перезаписывает `recording_threads` из `config.toml`).
+- `play-v4.sh`: скрипт запуска `v4-unstable` (сам определяет `GAME_DIR`, не перезаписывает `recording_threads` из `config.toml`).
 - `assets/`: фон и иконки лаунчера (без скриншотов игры).
 
 ### Требования
-- Linux, GTK4, libadwaita, PyGObject (`gi`), PyCairo
-- Python 3.11+
-- Бинарник PengVIn `v4-unstable`, RADV (AMD GPU)
+- Linux, GTK4, libadwaita, PyGObject (`gi`), PyCairo, Python 3.11+
+- Для сборки форка: Rust (`rustup`), компилятор C, `glslang`, AMD GPU (RADV)
 - Опционально: `gamemode`, `mangohud`, `vulkan-tools` (`vulkaninfo`), `xrandr`
 
-### Запуск
+### Быстрый старт
 ```bash
+git clone https://github.com/grechka731/red-tux-slop.git
+cd red-tux-slop
+python3 updater.py install   # клонирует и собирает grechka731/red-tux-slop-port
+python3 updater.py find-game # ищет файлы игры в ~/Games, ~, /mnt, /media, /run/media
 ./launcher.py
 ```
 
@@ -149,7 +155,7 @@ python3 adaptive.py apply --fps 60
 {
   "provider": "github",
   "launcher_repo": "https://github.com/grechka731/red-tux-slop.git",
-  "fork_repo": "",
+  "fork_repo": "https://github.com/grechka731/red-tux-slop-port.git",
   "manifest_url": "",
   "branch": "main",
   "auto_check": true

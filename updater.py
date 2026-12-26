@@ -20,16 +20,18 @@ from pathlib import Path
 FORK_ROOT = Path(__file__).resolve().parent
 LAUNCHER_PATH = FORK_ROOT / "launcher.py"
 SRC_DIR = FORK_ROOT / "src"
+BIN_OUT = FORK_ROOT / "bin" / "versions" / "v4-unstable"
 CONFIG_PATH = Path.home() / ".config/pengvin-4650g/updater.json"
+LAUNCHER_CFG_PATH = Path.home() / ".config/pengvin-4650g/launcher.json"
 LAUNCHER_VERSION = "0.5.0"
 
 DEFAULT_CONFIG = {
-    "provider": "gitlab",
-    "launcher_repo": "",
-    "fork_repo": "",
+    "provider": "github",
+    "launcher_repo": "https://github.com/grechka731/red-tux-slop.git",
+    "fork_repo": "https://github.com/grechka731/red-tux-slop-port.git",
     "manifest_url": "",
     "branch": "main",
-    "auto_check": False,
+    "auto_check": True,
 }
 
 
@@ -213,15 +215,105 @@ def update_launcher_from_url(url: str) -> tuple[bool, str]:
         return False, f"Ошибка обновления лаунчера: {e}"
 
 
+def _has_game_markers(path: Path) -> bool:
+    if not path.is_dir():
+        return False
+    try:
+        entries = {p.name.lower() for p in path.iterdir()}
+    except OSError:
+        return False
+    return "game_scarlett_master.exe" in entries or "shaders.rpf" in entries
+
+
+def find_game_dir(extra_roots: list[Path] | None = None) -> Path | None:
+    """Finds a directory holding user-supplied game files (game_scarlett_master.exe or shaders.rpf)."""
+    env_dir = (os.environ.get("GAME_DIR") or "").strip()
+    if env_dir:
+        p = Path(env_dir).expanduser()
+        if _has_game_markers(p):
+            return p
+
+    if LAUNCHER_CFG_PATH.exists():
+        try:
+            lcfg = json.loads(LAUNCHER_CFG_PATH.read_text(encoding="utf-8"))
+            saved = (lcfg.get("game_dir") or "").strip()
+            if saved and _has_game_markers(Path(saved).expanduser()):
+                return Path(saved).expanduser()
+        except Exception:
+            pass
+
+    home = Path.home()
+    roots: list[Path] = []
+    if extra_roots:
+        roots.extend(extra_roots)
+    roots.extend([
+        home / "Games",
+        home,
+        Path("/mnt"),
+        Path("/media"),
+        Path("/run/media") / (os.environ.get("USER") or home.name),
+    ])
+
+    skip_names = {
+        ".cache", ".local", ".config", ".git", ".cargo", ".rustup", ".npm",
+        "node_modules", "target", "proc", "sys", "dev", "tmp", "run",
+        "__pycache__", "pengvin-target",
+    }
+    seen_real: set[str] = set()
+    max_depth = 5
+
+    for root in roots:
+        if not root.is_dir():
+            continue
+        root_depth = len(root.parts)
+        for cur, dirs, files in os.walk(root, topdown=True, followlinks=False):
+            cur_p = Path(cur)
+            try:
+                real = str(cur_p.resolve())
+            except OSError:
+                dirs[:] = []
+                continue
+            if real in seen_real:
+                dirs[:] = []
+                continue
+            seen_real.add(real)
+
+            low_files = {f.lower() for f in files}
+            if "game_scarlett_master.exe" in low_files or "shaders.rpf" in low_files:
+                return cur_p
+
+            if len(cur_p.parts) - root_depth >= max_depth:
+                dirs[:] = []
+            else:
+                dirs[:] = [
+                    d for d in dirs
+                    if d not in skip_names and (not d.startswith(".") or d == "Games")
+                ]
+    return None
+
+
 def update_fork_git(cfg: dict | None = None) -> tuple[bool, str]:
-    """Safely fetches fork_repo into local git repo without touching saves or config.toml."""
+    """Clones fork_repo if missing, otherwise fetches and fast-forwards without touching saves or config.toml."""
     cfg = cfg if cfg is not None else load_updater_config()
     fork_repo = (cfg.get("fork_repo") or "").strip()
     branch = (cfg.get("branch") or "main").strip()
     if not fork_repo:
-        return False, "Сначала укажи fork_repo (GitLab / Codeberg / Radicle URL)."
+        return False, "Set fork_repo in updater.json first."
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
     if not (SRC_DIR / ".git").exists():
-        return False, f"Не найден git-репозиторий: {SRC_DIR}"
+        try:
+            SRC_DIR.parent.mkdir(parents=True, exist_ok=True)
+            if SRC_DIR.exists() and any(SRC_DIR.iterdir()):
+                return False, f"Directory exists and is not a git repo: {SRC_DIR}"
+            subprocess.check_call(
+                ["git", "clone", "--depth", "1", "--branch", branch, fork_repo, str(SRC_DIR)],
+                env=env,
+                timeout=300,
+            )
+            return True, f"Cloned fork {branch} ({local_fork_commit()}) into {SRC_DIR}."
+        except Exception as e:
+            return False, f"Clone failed: {e}"
     try:
         dirty = subprocess.check_output(
             ["git", "-C", str(SRC_DIR), "status", "--porcelain"],
@@ -230,24 +322,65 @@ def update_fork_git(cfg: dict | None = None) -> tuple[bool, str]:
         ).strip()
         if dirty:
             return False, (
-                "В src/ есть незакоммиченные локальные правки.\n"
-                "Сначала закоммить их или сделай git stash, чтобы обновление не затёрло код."
+                "Uncommitted local edits in src/.\n"
+                "Commit or stash them before updating."
             )
-        env = dict(os.environ)
-        env["GIT_TERMINAL_PROMPT"] = "0"
         subprocess.check_call(
             ["git", "-C", str(SRC_DIR), "fetch", fork_repo, branch],
             env=env,
-            timeout=60,
+            timeout=120,
         )
         subprocess.check_call(
             ["git", "-C", str(SRC_DIR), "merge", "--ff-only", "FETCH_HEAD"],
             env=env,
             timeout=15,
         )
-        return True, f"Исходники обновлены до {local_fork_commit()}. Теперь нужно пересобрать бинарник."
+        return True, f"Updated fork sources to {local_fork_commit()}."
     except Exception as e:
-        return False, f"Ошибка обновления форка: {e}"
+        return False, f"Fork update failed: {e}"
+
+
+def build_fork_binary() -> tuple[bool, str]:
+    """Builds the pengvin binary from SRC_DIR using cargo and installs it to BIN_OUT."""
+    if not (SRC_DIR / "Cargo.toml").exists():
+        return False, f"Source tree missing ({SRC_DIR}/Cargo.toml). Run clone/install first."
+    cargo = shutil.which("cargo")
+    if not cargo:
+        return False, "cargo not found. Install Rust via https://rustup.rs and retry."
+    target_dir = Path(os.environ.get("CARGO_TARGET_DIR", str(FORK_ROOT / "target")))
+    env = dict(os.environ)
+    env["CARGO_TARGET_DIR"] = str(target_dir)
+    try:
+        subprocess.check_call(
+            [
+                cargo, "build", "--release", "--locked",
+                "-p", "pengvin",
+                "--no-default-features", "--features", "launcher",
+            ],
+            cwd=str(SRC_DIR),
+            env=env,
+            timeout=1800,
+        )
+        built = target_dir / "release" / "pengvin"
+        if not built.is_file():
+            return False, f"Build finished, but binary missing: {built}"
+        BIN_OUT.parent.mkdir(parents=True, exist_ok=True)
+        tmp = BIN_OUT.with_suffix(".new")
+        shutil.copy2(built, tmp)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, BIN_OUT)
+        return True, f"Built and installed {BIN_OUT} ({local_fork_commit()})."
+    except Exception as e:
+        return False, f"Build failed: {e}"
+
+
+def install_or_update_port(cfg: dict | None = None) -> tuple[bool, str]:
+    """Clones or updates the fork repository and builds the v4-unstable binary from source."""
+    ok, msg = update_fork_git(cfg)
+    if not ok:
+        return False, msg
+    ok_b, msg_b = build_fork_binary()
+    return ok_b, f"{msg}\n{msg_b}"
 
 
 def main() -> int:
@@ -256,15 +389,36 @@ def main() -> int:
         res = check_updates()
         print(res.summary)
         return 0 if res.ok else 1
+    if cmd == "clone":
+        ok, msg = update_fork_git()
+        print(msg)
+        return 0 if ok else 1
+    if cmd == "build":
+        ok, msg = build_fork_binary()
+        print(msg)
+        return 0 if ok else 1
+    if cmd == "install":
+        ok, msg = install_or_update_port()
+        print(msg)
+        return 0 if ok else 1
+    if cmd == "find-game":
+        found = find_game_dir()
+        if found:
+            print(found)
+            return 0
+        return 1
     cfg = load_updater_config()
     print(f"Red Tux Slop updater v{LAUNCHER_VERSION}")
     print(f"config:   {CONFIG_PATH}")
     print(f"provider: {cfg['provider']}")
     print(f"branch:   {cfg['branch']}")
     print(f"fork:     {local_fork_commit()}")
-    print(f"launcher_repo: {cfg['launcher_repo'] or '(не задан)'}")
-    print(f"fork_repo:     {cfg['fork_repo'] or '(не задан)'}")
-    print(f"manifest_url:  {cfg['manifest_url'] or '(не задан)'}")
+    print(f"launcher_repo: {cfg['launcher_repo'] or '(unset)'}")
+    print(f"fork_repo:     {cfg['fork_repo'] or '(unset)'}")
+    print(f"manifest_url:  {cfg['manifest_url'] or '(unset)'}")
+    print(f"binary:        {BIN_OUT} ({'OK' if BIN_OUT.exists() else 'missing'})")
+    found = find_game_dir()
+    print(f"game_dir:      {found or '(not found)'}")
     return 0
 
 
